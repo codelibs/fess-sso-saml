@@ -167,11 +167,14 @@ public class SamlAuthenticator implements SsoAuthenticator {
     protected static final int MAX_LOGGED_FAILURE_REASON_LENGTH = 512;
 
     /**
-     * Characters that must not be copied verbatim into a log message. {@code \p{Cntrl}} alone is
-     * ASCII-only, so the Unicode break characters a log viewer still renders as a new line are
-     * listed explicitly.
+     * Characters that must not be copied verbatim into a log message: the Unicode control characters
+     * ({@code Cc}, the C1 range and {@code U+0085} included; {@code \p{Cntrl}} would be ASCII-only), the
+     * line and paragraph separators a log viewer still renders as a new line, and the format characters
+     * ({@code Cf}: bidirectional overrides, zero-width characters, tag characters) that make a value read
+     * differently from what it is. The pattern matches code points, so a supplementary character is
+     * replaced whole.
      */
-    private static final Pattern LOG_UNSAFE_PATTERN = Pattern.compile("[\\p{Cntrl}\\u0085\\u2028\\u2029]");
+    private static final Pattern LOG_UNSAFE_PATTERN = Pattern.compile("[\\p{Cc}\\p{Cf}\\u2028\\u2029]");
 
     /**
      * The properties under {@code saml.} that this authenticator reads itself; they are not passed to the library.
@@ -564,10 +567,14 @@ public class SamlAuthenticator implements SsoAuthenticator {
      * <p>The NameID is the user name, the key of the permissions and the value a single logout request is
      * matched against byte for byte, so it is kept as the identity provider sent it or not used at all. A line
      * break, a TAB or another control character in it would be copied into every log line and screen that
-     * shows the name. The characters refused are those of {@link Character#isISOControl(int)} (Unicode
-     * {@code Cc}) and the line and paragraph separators {@code U+2028} and {@code U+2029} ({@code Zl},
-     * {@code Zp}). Spaces inside the name, letters of any script and punctuation such as {@code @}, {@code +}
-     * and {@code '} are not touched.</p>
+     * shows the name, and a format character, which is invisible or reorders the text around it, would make
+     * the name read there as something other than what it is. The characters refused are those of
+     * {@link Character#isISOControl(int)} (Unicode {@code Cc}), the line and paragraph separators
+     * {@code U+2028} and {@code U+2029} ({@code Zl}, {@code Zp}) and the format characters ({@code Cf}) such as
+     * the bidirectional overrides and isolates, the zero-width space and joiners, {@code U+FEFF}, the soft
+     * hyphen and the tag characters. The name is read by code point, so a supplementary character is judged
+     * whole. Spaces inside the name, letters of any script, combining marks and punctuation such as {@code @},
+     * {@code +} and {@code '} are not touched.</p>
      *
      * @param name The name the identity provider sent.
      * @return A description of the first refused character that does not repeat the name, or null if there is none.
@@ -581,6 +588,9 @@ public class SamlAuthenticator implements SsoAuthenticator {
             final int type = Character.getType(codePoint);
             if (Character.isISOControl(codePoint) || type == Character.LINE_SEPARATOR || type == Character.PARAGRAPH_SEPARATOR) {
                 return String.format("the control character U+%04X at position %d of %d", codePoint, i, name.length());
+            }
+            if (type == Character.FORMAT) {
+                return String.format("the format character U+%04X at position %d of %d", codePoint, i, name.length());
             }
             i += Character.charCount(codePoint);
         }
