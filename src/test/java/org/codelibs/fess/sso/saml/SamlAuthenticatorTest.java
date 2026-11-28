@@ -1735,9 +1735,15 @@ public class SamlAuthenticatorTest extends SamlTestCase {
         // the message, and it is XML text content, so it can carry a line break
         assertEquals("alice@example.com? ERROR forged", SamlAuthenticator.sanitizeForLog("alice@example.com\n ERROR forged"));
         assertEquals("alice@example.com? ERROR forged", SamlAuthenticator.sanitizeForLog("alice@example.com\r ERROR forged"));
-        // \p{Cntrl} is ASCII-only, so the Unicode break characters a log viewer still renders as
-        // a new line have to be covered separately
+        // \p{Cntrl} would be ASCII-only, so the C1 controls and the Unicode break characters a log
+        // viewer still renders as a new line have to be covered as well
         assertEquals("a?b?c", SamlAuthenticator.sanitizeForLog("a\u0085b c"));
+        assertEquals("a?b?c", SamlAuthenticator.sanitizeForLog("a\u009bb\u0080c"));
+        // a format character makes the line read differently from what it is: U+202E reverses the text after
+        // it, and a tag character is invisible and outside the BMP, so it has to be replaced whole
+        assertEquals("alice?moc.elpmaxe", SamlAuthenticator.sanitizeForLog("alice\u202Emoc.elpmaxe"));
+        assertEquals("alice?@example.com", SamlAuthenticator.sanitizeForLog("alice\uDB40\uDC41@example.com"));
+        assertEquals("a?b?c", SamlAuthenticator.sanitizeForLog("a\u200Bb\uFEFFc"));
 
         final int max = SamlAuthenticator.MAX_LOGGED_NAME_ID_LENGTH;
         assertEquals("x".repeat(max) + "...", SamlAuthenticator.sanitizeForLog("x".repeat(max + 10)));
@@ -1795,11 +1801,25 @@ public class SamlAuthenticatorTest extends SamlTestCase {
     }
 
     @Test
+    public void test_describeControlCharacter_findsEveryFormatCharacter() throws Exception {
+        // bidirectional embeddings, overrides and isolates, zero-width characters, word joiner, BOM, soft hyphen
+        for (final String bad : new String[] { "\u00ad", "\u200b", "\u200c", "\u200d", "\u200e", "\u202a", "\u202e", "\u2060", "\u2066",
+                "\u2069", "\ufeff" }) {
+            final String described = SamlAuthenticator.describeControlCharacter("ab" + bad + "cd");
+            assertEquals(String.format("the format character U+%04X at position 2 of 5", (int) bad.charAt(0)), described);
+        }
+        // the tag characters are outside the BMP: they are judged by code point, not as two surrogate halves
+        assertEquals("the format character U+E0041 at position 2 of 6", SamlAuthenticator.describeControlCharacter("ab\uDB40\uDC41cd"));
+        assertEquals("the format character U+E0001 at position 0 of 2", SamlAuthenticator.describeControlCharacter("\uDB40\uDC01"));
+    }
+
+    @Test
     public void test_describeControlCharacter_leavesOrdinaryNamesAlone() throws Exception {
         assertNull(SamlAuthenticator.describeControlCharacter(null));
         assertNull(SamlAuthenticator.describeControlCharacter(""));
         for (final String name : new String[] { "alice@example.com", "first last", "o'brien+tag@example.com", "Zo\u00eb \u5c71\u7530",
-                "a\u00a0b", "a\u200bb", "emoji\uD83D\uDE00" }) {
+                "a\u00a0b", "emoji\uD83D\uDE00", "\u30e6\u30fc\u30b6\u30fc@example.jp", "jos\u00e9@example.com",
+                "jose\u0301@example.com" }) {
             assertNull(SamlAuthenticator.describeControlCharacter(name), name);
         }
     }

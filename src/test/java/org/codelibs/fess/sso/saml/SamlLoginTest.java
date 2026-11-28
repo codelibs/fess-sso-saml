@@ -79,6 +79,11 @@ public class SamlLoginTest extends SamlTestCase {
 
     /** Logs in with the given NameID and checks that the login is refused for the control character named by code. */
     private void assertNameIdRefused(final String nameId, final String code) throws Exception {
+        assertNameIdRefused(nameId, "control", code);
+    }
+
+    /** Logs in with the given NameID and checks that the login is refused for the character of the kind named by code. */
+    private void assertNameIdRefused(final String nameId, final String kind, final String code) throws Exception {
         final SamlAuthenticator authenticator = createAuthenticatorWithControlledClock();
         setUpLogin();
         final MockletHttpServletRequest request = getMockRequest();
@@ -88,10 +93,11 @@ public class SamlLoginTest extends SamlTestCase {
 
             assertEquals(1, appender.warnings().size(), String.valueOf(appender.warnings()));
             final String warning = appender.warnings().get(0);
-            assertTrue(warning, warning.startsWith("Authentication failed: the NameID contains the control character " + code + " at"));
-            // the reason is named, the value is not repeated, and nothing in the line can break it
+            assertTrue(warning,
+                    warning.startsWith("Authentication failed: the NameID contains the " + kind + " character " + code + " at"));
+            // the reason is named, the value is not repeated, and nothing in the line can break it or hide in it
             assertTrue(warning, !warning.contains("example.com"));
-            assertTrue(warning, !warning.matches("(?s).*[\\p{Cntrl}\\u0085\\u2028\\u2029].*"));
+            assertTrue(warning, !warning.matches("(?s).*[\\p{Cc}\\p{Cf}\\u2028\\u2029].*"));
             appender.eventsAt(Level.WARN).forEach(e -> assertNull(e.getThrown(), String.valueOf(e.getThrown())));
             // like any other refused response, it leaves the login waiting
             assertEquals(1, pendingRequestIds(request.getSession(false)).size());
@@ -151,6 +157,27 @@ public class SamlLoginTest extends SamlTestCase {
     }
 
     @Test
+    public void test_aNameIdWithARightToLeftOverrideIsRefused() throws Exception {
+        assertNameIdRefused("alice\u202Emoc.elpmaxe@example.com", "format", "U+202E");
+    }
+
+    @Test
+    public void test_aNameIdWithAZeroWidthSpaceIsRefused() throws Exception {
+        assertNameIdRefused("ali\u200Bce@example.com", "format", "U+200B");
+    }
+
+    @Test
+    public void test_aNameIdWithAByteOrderMarkIsRefused() throws Exception {
+        assertNameIdRefused("\uFEFFalice@example.com", "format", "U+FEFF");
+    }
+
+    @Test
+    public void test_aNameIdWithATagCharacterIsRefused() throws Exception {
+        // U+E0041 is outside the BMP, so it arrives as a surrogate pair and is still judged as one character
+        assertNameIdRefused("alice\uDB40\uDC41@example.com", "format", "U+E0041");
+    }
+
+    @Test
     public void test_aNameIdWithSpacesAndPunctuationIsKeptExactly() throws Exception {
         assertNameIdKept("first last@example.com");
     }
@@ -168,6 +195,22 @@ public class SamlLoginTest extends SamlTestCase {
     @Test
     public void test_aNameIdWithANoBreakSpaceAndASupplementaryCharacterIsKeptExactly() throws Exception {
         assertNameIdKept("a\u00a0b\uD83D\uDE00@example.com");
+    }
+
+    @Test
+    public void test_aJapaneseNameIdIsKeptExactly() throws Exception {
+        assertNameIdKept("\u30e6\u30fc\u30b6\u30fc@example.jp");
+    }
+
+    @Test
+    public void test_aNameIdWithAnAccentedLetterIsKeptExactly() throws Exception {
+        assertNameIdKept("jos\u00e9@example.com");
+    }
+
+    @Test
+    public void test_aNameIdWithACombiningMarkIsKeptExactly() throws Exception {
+        // e followed by U+0301 COMBINING ACUTE ACCENT is a mark (Mn), not a format character
+        assertNameIdKept("jose\u0301@example.com");
     }
 
     @Test
