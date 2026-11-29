@@ -208,6 +208,18 @@ public class SamlLoginTest extends SamlTestCase {
     }
 
     @Test
+    public void test_aNameIdWithAZeroWidthNonJoinerIsKeptExactly() throws Exception {
+        // U+200C is part of the spelling of words in scripts such as Persian
+        assertNameIdKept("\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645@example.com");
+    }
+
+    @Test
+    public void test_aNameIdWithAZeroWidthJoinerIsKeptExactly() throws Exception {
+        // U+200D asks for the half form of a Devanagari conjunct
+        assertNameIdKept("\u0915\u094d\u200d\u0937@example.com");
+    }
+
+    @Test
     public void test_aNameIdWithACombiningMarkIsKeptExactly() throws Exception {
         // e followed by U+0301 COMBINING ACUTE ACCENT is a mark (Mn), not a format character
         assertNameIdKept("jose\u0301@example.com");
