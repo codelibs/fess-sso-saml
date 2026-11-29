@@ -1803,14 +1803,26 @@ public class SamlAuthenticatorTest extends SamlTestCase {
     @Test
     public void test_describeControlCharacter_findsEveryFormatCharacter() throws Exception {
         // bidirectional embeddings, overrides and isolates, zero-width characters, word joiner, BOM, soft hyphen
-        for (final String bad : new String[] { "\u00ad", "\u200b", "\u200c", "\u200d", "\u200e", "\u202a", "\u202e", "\u2060", "\u2066",
-                "\u2069", "\ufeff" }) {
+        for (final String bad : new String[] { "\u00ad", "\u200b", "\u200e", "\u202a", "\u202e", "\u2060", "\u2066", "\u2069", "\ufeff" }) {
             final String described = SamlAuthenticator.describeControlCharacter("ab" + bad + "cd");
             assertEquals(String.format("the format character U+%04X at position 2 of 5", (int) bad.charAt(0)), described);
         }
         // the tag characters are outside the BMP: they are judged by code point, not as two surrogate halves
         assertEquals("the format character U+E0041 at position 2 of 6", SamlAuthenticator.describeControlCharacter("ab\uDB40\uDC41cd"));
         assertEquals("the format character U+E0001 at position 0 of 2", SamlAuthenticator.describeControlCharacter("\uDB40\uDC01"));
+    }
+
+    @Test
+    public void test_describeControlCharacter_acceptsTheZeroWidthNonJoinerAndJoiner() {
+        // they are format characters (Cf), but part of the spelling of words: Persian "mi-khaham" with U+200C, a
+        // Devanagari conjunct shown half-formed with U+200D, and an emoji ZWJ sequence
+        for (final String name : new String[] { "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645", "\u0915\u094d\u200d\u0937",
+                "\ud83d\udc68\u200d\ud83d\udcbb", "a\u200cb\u200dc" }) {
+            assertNull(SamlAuthenticator.describeControlCharacter(name), name);
+        }
+        // the other zero-width characters are still refused
+        assertEquals("the format character U+200B at position 1 of 3", SamlAuthenticator.describeControlCharacter("a\u200bb"));
+        assertEquals("the format character U+2060 at position 1 of 3", SamlAuthenticator.describeControlCharacter("a\u2060b"));
     }
 
     @Test

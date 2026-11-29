@@ -56,10 +56,11 @@ mistyped security setting cannot go unnoticed.
 * **Control and format characters in the NameID.** The NameID is the user name and is kept exactly as the IdP sent
   it, so a NameID that contains a control character (a line break, a TAB, `U+0085`, and the like, or `U+2028` /
   `U+2029`) or an invisible format character (Unicode category `Cf`: the bidirectional overrides and isolates such as
-  `U+202E`, the zero-width space and joiners, `U+FEFF`, the soft hyphen `U+00AD`, the tag characters `U+E0001` and
+  `U+202E`, the zero-width space `U+200B`, `U+FEFF`, the soft hyphen `U+00AD`, the tag characters `U+E0001` and
   `U+E0020`-`U+E007F`, and the like) is not rewritten: the login is refused, with one warning that names the character
   and its position and not the value. Spaces, letters of any script, combining marks, `@`, `+` and `'` are accepted as
-  before.
+  before, and so are the zero-width non-joiner and joiner (`U+200C`, `U+200D`), which scripts such as Persian and the
+  Indic ones need to spell a word and IDNA allows in a name (RFC 5892, `CONTEXTJ`).
 * **Time.** An assertion whose `IssueInstant` is more than the clock drift in the future is refused.
 * **Logout of a session that did not come from SAML.** A LogoutRequest from the IdP never ends a local or admin
   session; it ends the SAML session it names.
