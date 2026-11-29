@@ -61,6 +61,11 @@ mistyped security setting cannot go unnoticed.
   and its position and not the value. Spaces, letters of any script, combining marks, `@`, `+` and `'` are accepted as
   before, and so are the zero-width non-joiner and joiner (`U+200C`, `U+200D`), which scripts such as Persian and the
   Indic ones need to spell a word and IDNA allows in a name (RFC 5892, `CONTEXTJ`).
+* **Control and format characters in a group or role value.** The values of `saml.attribute.group.name` (default
+  `memberOf`) and `saml.attribute.role.name` become permission names, so they follow the NameID rule above: a value
+  with such a character refuses the login, with one warning that names the attribute, the place of the value and the
+  character, not the value. The value is neither rewritten nor dropped, since dropping it could drop a deny
+  permission. The white space around a value is trimmed as before. Rename such a group or role at the IdP.
 * **Time.** An assertion whose `IssueInstant` is more than the clock drift in the future is refused.
 * **Logout of a session that did not come from SAML.** A LogoutRequest from the IdP never ends a local or admin
   session; it ends the SAML session it names.

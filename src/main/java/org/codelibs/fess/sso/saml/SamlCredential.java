@@ -113,13 +113,29 @@ public class SamlCredential implements LoginCredential, FessCredential {
     }
 
     /**
+     * Gets the name of the assertion attribute the groups come from.
+     * @return The attribute name, {@code memberOf} unless another one is configured.
+     */
+    static String getGroupAttributeName() {
+        return ComponentUtil.getFessConfig().getSystemProperty("saml.attribute.group.name", "memberOf");
+    }
+
+    /**
+     * Gets the name of the assertion attribute the roles come from.
+     * @return The attribute name, or null when none is configured.
+     */
+    static String getRoleAttributeName() {
+        return ComponentUtil.getFessConfig().getSystemProperty("saml.attribute.role.name");
+    }
+
+    /**
      * Gets the default groups as an array.
      * @return The default groups as an array.
      */
     protected String[] getDefaultGroupsAsArray() {
         final List<String> list = new ArrayList<>();
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
-        final String key = fessConfig.getSystemProperty("saml.attribute.group.name", "memberOf");
+        final String key = getGroupAttributeName();
         if (StringUtil.isNotBlank(key)) {
             final List<String> nameList = attributes.get(key);
             if (nameList != null) {
@@ -140,7 +156,7 @@ public class SamlCredential implements LoginCredential, FessCredential {
     protected String[] getDefaultRolesAsArray() {
         final List<String> list = new ArrayList<>();
         final FessConfig fessConfig = ComponentUtil.getFessConfig();
-        final String key = fessConfig.getSystemProperty("saml.attribute.role.name");
+        final String key = getRoleAttributeName();
         if (StringUtil.isNotBlank(key)) {
             final List<String> nameList = attributes.get(key);
             if (nameList != null) {

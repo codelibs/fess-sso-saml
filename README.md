@@ -55,6 +55,11 @@ is the file that page saves to. Not `fess_config.properties`.
 | `saml.request.id.ttl` | how long an unanswered AuthnRequest ID stays usable, in seconds (default `3600`) |
 | `saml.session.end_with_idp` | a login session ends when the IdP's session ends (`SessionNotOnOrAfter` of the assertion, plus `saml.security.clock_drift`); `false` turns this off (default `true`). Needs a Fess whose `FessUser` has `isExpired()` (15.10) |
 
+A login is refused when the NameID, or a value of the group or role attribute, contains a control
+character, a line or paragraph separator or an invisible format character such as a bidirectional
+override or a zero-width space (`U+200C` and `U+200D` are accepted). The value is never rewritten;
+only the white space around a group or role value is trimmed.
+
 Every other `saml.` key is passed to saml4j without the prefix, and a key it does not know is refused when
 the settings are built, so a mistyped security setting cannot go unnoticed. The security keys:
 
