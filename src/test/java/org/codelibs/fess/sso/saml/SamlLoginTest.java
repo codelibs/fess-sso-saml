@@ -225,6 +225,97 @@ public class SamlLoginTest extends SamlTestCase {
         assertNameIdKept("jose\u0301@example.com");
     }
 
+    /**
+     * Logs in with the given groups and roles and checks that the login is refused, naming the value by its place and
+     * the character by its code, never repeating the value.
+     */
+    private void assertAttributeValueRefused(final List<String> groups, final List<String> roles, final String expected) throws Exception {
+        final SamlAuthenticator authenticator = createAuthenticatorWithControlledClock();
+        setUpLogin();
+        ComponentUtil.getSystemProperties().setProperty("saml.attribute.role.name", "roles");
+        final MockletHttpServletRequest request = getMockRequest();
+        final LogCapturingAppender appender = LogCapturingAppender.attach(SamlAuthenticator.class);
+        try {
+            assertNull(login(authenticator, request, spec -> {
+                spec.attributes.put("memberOf", groups);
+                spec.attributes.put("roles", roles);
+            }));
+
+            assertEquals(1, appender.warnings().size(), String.valueOf(appender.warnings()));
+            final String warning = appender.warnings().get(0);
+            assertTrue(warning, warning.startsWith("Authentication failed: " + expected + ". "));
+            assertTrue(warning, !warning.contains("secret"));
+            assertTrue(warning, !warning.matches("(?s).*[\\p{Cc}\\p{Cf}\\u2028\\u2029].*"));
+            // like any other refused response, it leaves the login waiting
+            assertEquals(1, pendingRequestIds(request.getSession(false)).size());
+        } finally {
+            appender.detach();
+        }
+    }
+
+    @Test
+    public void test_aGroupWithARightToLeftOverrideIsRefused() throws Exception {
+        assertAttributeValueRefused(List.of("staff", "secret\u202Enimda"), List.of("r1"),
+                "the value 2 of 2 of the attribute memberOf contains the format character U+202E at position 6 of 12");
+    }
+
+    @Test
+    public void test_aRoleWithANewLineInsideIsRefused() throws Exception {
+        assertAttributeValueRefused(List.of("staff"), List.of("r1", "secret\nadmin"),
+                "the value 2 of 2 of the attribute roles contains the control character U+000A at position 6 of 12");
+    }
+
+    @Test
+    public void test_aRoleWithAZeroWidthSpaceIsRefused() throws Exception {
+        assertAttributeValueRefused(List.of("staff"), List.of("ad\u200Bmin-secret"),
+                "the value 1 of 1 of the attribute roles contains the format character U+200B at position 2 of 13");
+    }
+
+    @Test
+    public void test_aGroupWithANextLineCharacterIsRefused() throws Exception {
+        assertAttributeValueRefused(List.of("secret\u0085"), List.of(),
+                "the value 1 of 1 of the attribute memberOf contains the control character U+0085 at position 6 of 7");
+    }
+
+    @Test
+    public void test_groupAndRoleValuesThatANameMayContainAreKept() throws Exception {
+        final SamlAuthenticator authenticator = createAuthenticatorWithControlledClock();
+        setUpLogin();
+        ComponentUtil.getSystemProperties().setProperty("saml.attribute.role.name", "roles");
+        final LogCapturingAppender appender = LogCapturingAppender.attach(SamlAuthenticator.class);
+        try {
+            final List<String> groups = List.of("x\\finance", "Zo\u00eb \u5c71\u7530", "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+                    "\u0915\u094d\u200d\u0937", "a\u00a0b\uD83D\uDE00");
+            final LoginCredential credential = login(authenticator, getMockRequest(), spec -> {
+                spec.attributes.put("memberOf", groups);
+                // the XML white space around a value is trimmed as before, and a value of white space alone is ignored
+                spec.attributes.put("roles", List.of("\n  r1\n", "\tr2 ", "\r\n"));
+            });
+
+            final SamlUser user = userOf(credential);
+            Assertions.assertArrayEquals(groups.toArray(new String[0]), user.getGroupNames());
+            Assertions.assertArrayEquals(new String[] { "r1", "r2" }, user.getRoleNames());
+            assertTrue(String.valueOf(appender.warnings()), appender.warnings().isEmpty());
+        } finally {
+            appender.detach();
+        }
+    }
+
+    @Test
+    public void test_anAttributeThatIsNeitherTheGroupsNorTheRolesIsNotJudged() throws Exception {
+        final SamlAuthenticator authenticator = createAuthenticatorWithControlledClock();
+        setUpLogin();
+        // no role attribute is configured, so "roles" is not read at all
+        final LoginCredential credential = login(authenticator, getMockRequest(), spec -> {
+            spec.attributes.put("roles", List.of("a\u202Eb"));
+            spec.attributes.put("displayName", List.of("a\u200Bb"));
+        });
+
+        final SamlUser user = userOf(credential);
+        Assertions.assertArrayEquals(new String[] { "staff", "dev" }, user.getGroupNames());
+        Assertions.assertArrayEquals(new String[0], user.getRoleNames());
+    }
+
     @Test
     public void test_groupsAndRolesComeFromTheConfiguredAttributes() throws Exception {
         final SamlAuthenticator authenticator = createAuthenticatorWithControlledClock();

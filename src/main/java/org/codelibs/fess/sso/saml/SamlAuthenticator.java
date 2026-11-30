@@ -545,6 +545,12 @@ public class SamlAuthenticator implements SsoAuthenticator {
                         + " sent it, so it is not rewritten and the login is refused.", unusable);
                 return null;
             }
+            final String unusableValue = describeUnusableAttributeValue(authenticated.attributes());
+            if (unusableValue != null) {
+                logger.warn("Authentication failed: {}. It is a group or role name exactly as the identity provider sent it, so it is"
+                        + " not rewritten and the login is refused.", unusableValue);
+                return null;
+            }
             requestIdMap.remove(authenticated.requestId());
             return createLoginCredential(authenticated);
         }
@@ -598,6 +604,67 @@ public class SamlAuthenticator implements SsoAuthenticator {
             i += Character.charCount(codePoint);
         }
         return null;
+    }
+
+    /**
+     * Finds the first group or role value of a login that a name must not contain.
+     *
+     * <p>The values of the group and role attributes become permission names, which documents are matched against
+     * exactly, for an allow as for a deny. A value is therefore used as the identity provider sent it or the login is
+     * refused: rewriting it could turn it into another name, and dropping it could drop a deny. The characters
+     * refused are those of {@link #describeControlCharacter(String)}, the same as in a NameID. The XML white space
+     * around a value ({@code SPACE}, {@code TAB}, {@code LF}, {@code CR}) is not judged, since the value is trimmed when
+     * it is used, and a value that is only white space is ignored as before.</p>
+     *
+     * @param attributes The attributes of the login.
+     * @return A description of the first refused character that does not repeat the value, or null if there is none.
+     */
+    protected static String describeUnusableAttributeValue(final Map<String, List<String>> attributes) {
+        if (attributes == null) {
+            return null;
+        }
+        for (final String key : new String[] { SamlCredential.getGroupAttributeName(), SamlCredential.getRoleAttributeName() }) {
+            if (StringUtil.isBlank(key)) {
+                continue;
+            }
+            final List<String> values = attributes.get(key);
+            if (values == null) {
+                continue;
+            }
+            for (int i = 0; i < values.size(); i++) {
+                final String unusable = describeControlCharacter(stripXmlWhiteSpace(values.get(i)));
+                if (unusable != null) {
+                    return String.format("the value %d of %d of the attribute %s contains %s", i + 1, values.size(),
+                            sanitizeForLog(key, MAX_LOGGED_FAILURE_REASON_LENGTH), unusable);
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Removes the XML white space ({@code SPACE}, {@code TAB}, {@code LF}, {@code CR}) at both ends of a value.
+     *
+     * @param value The value, which may be null.
+     * @return The value without the white space around it, or null.
+     */
+    private static String stripXmlWhiteSpace(final String value) {
+        if (value == null) {
+            return null;
+        }
+        int begin = 0;
+        int end = value.length();
+        while (begin < end && isXmlWhiteSpace(value.charAt(begin))) {
+            begin++;
+        }
+        while (end > begin && isXmlWhiteSpace(value.charAt(end - 1))) {
+            end--;
+        }
+        return value.substring(begin, end);
+    }
+
+    private static boolean isXmlWhiteSpace(final char c) {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
     }
 
     /**
