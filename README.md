@@ -80,10 +80,14 @@ Either the Response or the Assertion must be signed, whatever these say. The aud
 destination, issuer and validity period are always checked, and a response has to answer a login Fess
 started.
 
-The `saml.` keys above are read by scanning `system.properties`, so `-Dfess.system.saml....` does
-not reach them. It does reach `saml.request.id.ttl`, `saml.session.end_with_idp`, `saml.attribute.group.name`,
-`saml.attribute.role.name`, `saml.default.groups` and `saml.default.roles`, which are read through
-`FessProp.getSystemProperty`.
+`saml.request.id.ttl`, `saml.session.end_with_idp`, `saml.attribute.group.name`,
+`saml.attribute.role.name`, `saml.default.groups` and `saml.default.roles` can also be given by a
+`-Dfess.system.<key>=...` on the JVM command line or, from Fess 15.10, by the environment variable
+`FESS_SYSTEM_<KEY>` (`saml.default.groups` is `FESS_SYSTEM_SAML_DEFAULT_GROUPS`), for a key
+`system.properties` does not hold. Every other `saml.` key, all of `saml.idp.*`, `saml.sp.*` and
+`saml.security.*` included, is read from `system.properties` alone. The administration screen shows
+a `saml.idp.*` or `saml.sp.*` value given by an option or a variable although the login does not use
+it.
 
 The full `saml.*` reference, including a worked configuration for each supported IdP, is the SAML
 SSO page of the [Fess documentation](https://fess.codelibs.org/).
