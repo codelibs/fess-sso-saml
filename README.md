@@ -32,7 +32,8 @@ contributes are read when the DI container is built.
 ## Configuration
 
 Set these in the admin general page, or write them into `app/WEB-INF/conf/system.properties`, which
-is the file that page saves to. Not `fess_config.properties`.
+is the file that page saves to. Not `fess_config.properties`. They can also be given
+[outside the file](#jvm-options-and-environment-variables).
 
 | Key | Value |
 | --- | --- |
@@ -80,14 +81,35 @@ Either the Response or the Assertion must be signed, whatever these say. The aud
 destination, issuer and validity period are always checked, and a response has to answer a login Fess
 started.
 
-`saml.request.id.ttl`, `saml.session.end_with_idp`, `saml.attribute.group.name`,
-`saml.attribute.role.name`, `saml.default.groups` and `saml.default.roles` can also be given by a
-`-Dfess.system.<key>=...` on the JVM command line or, from Fess 15.10, by the environment variable
-`FESS_SYSTEM_<KEY>` (`saml.default.groups` is `FESS_SYSTEM_SAML_DEFAULT_GROUPS`), for a key
-`system.properties` does not hold. Every other `saml.` key, all of `saml.idp.*`, `saml.sp.*` and
-`saml.security.*` included, is read from `system.properties` alone. The administration screen shows
-a `saml.idp.*` or `saml.sp.*` value given by an option or a variable although the login does not use
-it.
+### JVM options and environment variables
+
+A `saml.*` key that `system.properties` does not hold is read, like other Fess settings, from the
+`-Dfess.system.<key>=...` option on the JVM command line and from the `FESS_SYSTEM_<KEY>` environment
+variable: the key in upper case with every character other than a letter or a digit replaced by `_`,
+so `saml.idp.x509cert` is `FESS_SYSTEM_SAML_IDP_X509CERT` and `saml.idp.x509certMulti.1` is
+`FESS_SYSTEM_SAML_IDP_X509CERTMULTI_1`. Every key above can be given in any of these ways. The first of
+the following wins, which is also what the General page of the administration screen shows:
+
+1. the value in `system.properties`, even an empty one;
+2. a `-Dfess.system.<key>` option with a value;
+3. the environment variable (an empty variable counts as not set);
+4. a `-Dfess.system.<key>=` option with nothing after the `=`, which gives an empty value;
+5. the default.
+
+* An empty value therefore cannot be given by a variable. To request no authentication context, or to leave
+  the NameID format unspecified, write `saml.security.requested_authncontext=` or `saml.sp.nameidformat=` in the
+  file, or pass the empty option and leave the variable unset.
+* An unknown `saml.*` option is refused like an unknown key of the file. A `FESS_SYSTEM_SAML_*` variable
+  that names no key is ignored, with a warning that names it: check the log after setting one.
+* The key of an additional certificate is taken from the name of its variable, so give it a number or an
+  upper-case suffix.
+* Give `saml.sp.privatekey` by the variable rather than the option: an option is visible in the process list.
+* Saving the General page does not store a value that a key gets from the option or the variable, but a
+  value changed there is stored and wins from then on. Give `saml.idp.x509cert` without a line break at
+  its end: otherwise saving the page, even unchanged, stores a copy of the certificate in
+  `system.properties`.
+
+Changes to be aware of when upgrading are listed in [UPGRADING.md](UPGRADING.md).
 
 The full `saml.*` reference, including a worked configuration for each supported IdP, is the SAML
 SSO page of the [Fess documentation](https://fess.codelibs.org/).
