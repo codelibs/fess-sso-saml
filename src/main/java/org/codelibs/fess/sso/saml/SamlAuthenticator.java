@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
@@ -31,7 +32,6 @@ import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.codelibs.core.lang.StringUtil;
-import org.codelibs.core.misc.DynamicProperties;
 import org.codelibs.fess.app.web.base.login.ActionResponseCredential;
 import org.codelibs.fess.app.web.base.login.FessLoginAssist.LoginCredentialResolver;
 import org.codelibs.fess.crawler.Constants;
@@ -40,11 +40,13 @@ import org.codelibs.fess.exception.SsoMessageException;
 import org.codelibs.fess.exception.SsoProcessException;
 import org.codelibs.fess.exception.SsoStateException;
 import org.codelibs.fess.mylasta.action.FessUserBean;
+import org.codelibs.fess.mylasta.direction.FessConfig;
 import org.codelibs.fess.session.SessionDataSerializer;
 import org.codelibs.fess.sso.SsoAuthenticator;
 import org.codelibs.fess.sso.SsoResponseType;
 import org.codelibs.fess.sso.saml.SamlCredential.SamlUser;
 import org.codelibs.fess.util.ComponentUtil;
+import org.codelibs.fess.util.ConfigEnvUtil;
 import org.codelibs.saml4j.InMemoryReplayCache;
 import org.codelibs.saml4j.LoginResult;
 import org.codelibs.saml4j.LoginStart;
@@ -217,6 +219,23 @@ public class SamlAuthenticator implements SsoAuthenticator {
     private final AtomicReference<Set<String>> loggedRetiredKeys = new AtomicReference<>();
 
     /**
+     * The keys that {@code saml4j} reads, as listed in its {@code SamlConfig}, without the {@code saml.} prefix. The name
+     * of an environment variable cannot be turned back into a key, so the variable of each of these is looked up.
+     */
+    private static final Set<String> LIBRARY_KEYS =
+            Set.of("idp.entityid", "idp.single_sign_on_service.url", "idp.single_logout_service.url", "idp.x509cert", "sp.entityid",
+                    "sp.assertion_consumer_service.url", "sp.single_logout_service.url", "sp.nameidformat", "sp.x509cert", "sp.privatekey",
+                    "security.authnrequest_signed", "security.want_messages_signed", "security.want_assertions_signed",
+                    "security.want_assertions_encrypted", "security.want_logout_signed", "security.allow_deprecated_alg",
+                    "security.allow_rsa_1_5", "security.clock_drift", "security.max_message_size", "security.requested_authncontext",
+                    "security.requested_authncontextcomparison", "security.signature_algorithm", "strict", "debug");
+
+    /** The prefix of the additional certificates of the IdP, whose keys are not a fixed list. */
+    private static final String IDP_CERT_MULTI_PREFIX = "idp.x509certMulti.";
+
+    private final AtomicReference<Set<String>> loggedUnknownVariables = new AtomicReference<>();
+
+    /**
      * The property key for how long, in seconds, an unanswered AuthnRequest ID stays usable. Only
      * a positive value is honoured; see {@link #getRequestIdTtl()}.
      */
@@ -337,8 +356,7 @@ public class SamlAuthenticator implements SsoAuthenticator {
      * @return the complete URL
      */
     protected String buildDefaultUrl(final String path) {
-        final DynamicProperties systemProperties = ComponentUtil.getSystemProperties();
-        String baseUrl = systemProperties.getProperty(SAML_SP_BASE_URL);
+        String baseUrl = ComponentUtil.getFessConfig().getSystemProperty(SAML_SP_BASE_URL);
         if (StringUtil.isBlank(baseUrl)) {
             baseUrl = "http://localhost:8080";
         }
@@ -350,6 +368,9 @@ public class SamlAuthenticator implements SsoAuthenticator {
 
     /**
      * Builds the properties the configuration is read from, keyed without the {@code saml.} prefix.
+     *
+     * <p>Each {@code saml.} property is read the way Fess reads a system property: from {@code system.properties}, and
+     * for a key it does not hold from {@code -Dfess.system.<key>} and {@code FESS_SYSTEM_<KEY>}.</p>
      *
      * <p>A present-but-blank property is passed on as it is and counts as absent, which is what lets
      * {@code saml.security.requested_authncontext=} suppress the requested authentication context. The
@@ -371,20 +392,19 @@ public class SamlAuthenticator implements SsoAuthenticator {
      */
     protected Map<String, String> buildProperties(final boolean forMetadata) {
         final Map<String, String> params = new HashMap<>(defaultSettings);
-        final Set<String> retired = new java.util.TreeSet<>();
-        final DynamicProperties systemProperties = ComponentUtil.getSystemProperties();
-        systemProperties.entrySet().forEach(e -> {
-            final String key = e.getKey().toString();
-            if (!key.startsWith(SAML_PREFIX)) {
-                return;
+        final Set<String> retired = new TreeSet<>();
+        final FessConfig fessConfig = ComponentUtil.getFessConfig();
+        for (final String name : getPropertyNames()) {
+            final String value = fessConfig.getSystemProperty(SAML_PREFIX + name);
+            if (value == null) {
+                continue;
             }
-            final String name = key.substring(SAML_PREFIX.length());
             if (RETIRED_KEYS.containsKey(name)) {
                 retired.add(name);
             } else if (!PLUGIN_KEYS.contains(name)) {
-                params.put(name, e.getValue() == null ? "" : e.getValue().toString());
+                params.put(name, value);
             }
-        });
+        }
         logRetiredKeys(retired);
         fillUrl(params, "sp.entityid", "/sso/metadata");
         fillUrl(params, "sp.assertion_consumer_service.url", "/sso/");
@@ -396,6 +416,70 @@ public class SamlAuthenticator implements SsoAuthenticator {
             fillUrl(params, "sp.single_logout_service.url", "/sso/logout");
         }
         return params;
+    }
+
+    /**
+     * Gets the names, without the {@code saml.} prefix, of the properties that may have a value: the keys of
+     * {@code system.properties} and of the {@code -Dfess.system.saml.*} options, the keys that are known, and the
+     * additional IdP certificates given by a variable. A variable that names none of them is reported.
+     *
+     * @return the names
+     */
+    private Set<String> getPropertyNames() {
+        final Set<String> names = new TreeSet<>();
+        final String optionPrefix = org.codelibs.fess.Constants.SYSTEM_PROP_PREFIX + SAML_PREFIX;
+        ComponentUtil.getSystemProperties()
+                .keySet()
+                .stream()
+                .map(String::valueOf)
+                .filter(k -> k.startsWith(SAML_PREFIX))
+                .forEach(k -> names.add(k.substring(SAML_PREFIX.length())));
+        System.getProperties()
+                .stringPropertyNames()
+                .stream()
+                .filter(k -> k.startsWith(optionPrefix))
+                .forEach(k -> names.add(k.substring(optionPrefix.length())));
+        names.addAll(LIBRARY_KEYS);
+        names.addAll(PLUGIN_KEYS);
+        names.addAll(RETIRED_KEYS.keySet());
+
+        final Set<String> knownVariables = names.stream().map(n -> toVariableName(n)).collect(Collectors.toSet());
+        final String variablePrefix = ConfigEnvUtil.SYSTEM_ENV_PREFIX + "SAML_";
+        final String certificatePrefix = toVariableName(IDP_CERT_MULTI_PREFIX);
+        final Set<String> unknown = new TreeSet<>();
+        for (final String variable : getEnvironmentVariableNames()) {
+            if (!variable.startsWith(variablePrefix) || knownVariables.contains(variable)) {
+                continue;
+            }
+            if (variable.startsWith(certificatePrefix) && variable.length() > certificatePrefix.length()) {
+                names.add(IDP_CERT_MULTI_PREFIX + variable.substring(certificatePrefix.length()));
+            } else {
+                unknown.add(variable);
+            }
+        }
+        logUnknownVariables(unknown);
+        return names;
+    }
+
+    private static String toVariableName(final String name) {
+        return ConfigEnvUtil.toEnvName(org.codelibs.fess.Constants.SYSTEM_PROP_PREFIX, SAML_PREFIX + name);
+    }
+
+    /**
+     * Gets the names of the environment variables that have a value. An empty variable counts as unset, as in Fess.
+     *
+     * @return the names
+     */
+    protected Set<String> getEnvironmentVariableNames() {
+        return System.getenv().entrySet().stream().filter(e -> !e.getValue().isEmpty()).map(Map.Entry::getKey).collect(Collectors.toSet());
+    }
+
+    private void logUnknownVariables(final Set<String> unknown) {
+        if (unknown.equals(loggedUnknownVariables.getAndSet(unknown)) || unknown.isEmpty()) {
+            return;
+        }
+        logger.warn("These environment variables name no SAML property and are ignored: {}",
+                sanitizeForLog(String.join(", ", unknown), MAX_LOGGED_FAILURE_REASON_LENGTH));
     }
 
     private void logRetiredKeys(final Set<String> retired) {

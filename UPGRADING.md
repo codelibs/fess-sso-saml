@@ -22,6 +22,37 @@ These are ignored, with one warning in the log that names them:
 Any other `saml.` property that the library does not know stops SAML logins with a message that names it, so that a
 mistyped security setting cannot go unnoticed.
 
+### Settings given outside system.properties
+
+**`saml.*` settings given by a JVM option or an environment variable now take effect.** A `saml.*` key that
+`system.properties` does not hold used to be ignored when it was given as `-Dfess.system.<key>` or
+`FESS_SYSTEM_<KEY>`, `saml.idp.*`, `saml.sp.*` and `saml.security.*` included, although the General screen showed
+such a value as in effect. Only `saml.request.id.ttl`, `saml.session.end_with_idp`, `saml.attribute.group.name`,
+`saml.attribute.role.name`, `saml.default.groups` and `saml.default.roles` were read that way. Every `saml.*` key is
+now read in this order:
+
+1. the value in `system.properties`, even an empty one;
+2. a `-Dfess.system.<key>` option with a value;
+3. the `FESS_SYSTEM_<KEY>` environment variable (an empty variable counts as not set);
+4. a `-Dfess.system.<key>=` option with nothing after the `=`, which gives an empty value;
+5. the default.
+
+Before upgrading, check the JVM options and the environment of the server for `saml.*` values you do not intend to
+use, in particular:
+
+* the `saml.security.*` settings that weaken a check (`want_logout_signed`, `allow_deprecated_alg`,
+  `allow_rsa_1_5`), and `saml.idp.x509cert` and `saml.idp.x509certMulti.*`, which decide who may sign a login.
+* an option that names no `saml.*` key, such as a mistyped one: like an unknown key of the file, it now stops every
+  SAML login. A variable that names no key is ignored with a warning.
+* a leftover value that is not valid, such as a placeholder given as `saml.sp.privatekey`: it is now read and
+  refused, so every SAML login fails until it is removed.
+* an empty option such as `-Dfess.system.saml.sp.nameidformat=` (as a compose file writes for an unset variable): with
+  no variable set it now gives an empty value, which replaces a default such as the NameID format and the requested
+  authentication context.
+* A value in `system.properties` still wins, including one that an earlier save of the General screen wrote there
+  (it writes the fields it shows with a value, defaults such as `saml.sp.base.url` included). To use the option or the
+  variable instead, remove the line from the file.
+
 ### Sessions
 
 * **The login ends with the IdP session.** With `saml.session.end_with_idp` (default `true`), a login ends at the
