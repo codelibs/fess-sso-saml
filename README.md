@@ -105,9 +105,10 @@ the following wins, which is also what the General page of the administration sc
   upper-case suffix.
 * Give `saml.sp.privatekey` by the variable rather than the option: an option is visible in the process list.
 * Saving the General page does not store a value that a key gets from the option or the variable, but a
-  value changed there is stored and wins from then on. Give `saml.idp.x509cert` without a line break at
-  its end: otherwise saving the page, even unchanged, stores a copy of the certificate in
-  `system.properties`.
+  value changed there is stored and wins from then on. On a Fess build without the change of
+  codelibs/fess#4058, however, a value that the page shows is copied into `system.properties` by every
+  save, even an unchanged one, when it has blanks or a line break at its start or end, or CR line breaks,
+  such as a `saml.idp.x509cert` that ends with a line break: give such a value without them.
 
 Changes to be aware of when upgrading are listed in [UPGRADING.md](UPGRADING.md).
 
