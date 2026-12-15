@@ -145,7 +145,7 @@ write an ID back that the other consumed. Both need the session cookie of the us
 
 | Fess | Plugin |
 | --- | --- |
-| 15.10.x | 15.10.x |
+| 15.11.x | 15.11.x |
 
 Match the minor version. Installing this plugin into Fess 15.8 or earlier breaks SSO with a 500:
 those versions register `samlAuthenticator` in their own `fess_sso++.xml`, and a second registration
